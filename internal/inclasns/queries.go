@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -145,6 +146,20 @@ func (d *dataset) value(a *area, year int) RegionValue {
 	return out
 }
 
+// notesWhere returns the notes that match, never nil.
+func (d *dataset) notesWhere(match func(Note) bool) []Note {
+	out := []Note{}
+	for _, n := range d.notes {
+		if match(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// about reports whether the note applies to a region.
+func (n Note) about(r Region) bool { return n.Region == nil || n.Region.Code == r.Code }
+
 func (d *dataset) newestYear() int {
 	newest := 0
 	for key := range d.values {
@@ -197,13 +212,32 @@ func (w *caveats) data(e *Entry, d *dataset, sex string, list []*area) {
 	}
 	if halfYearIndicators[e.ID] {
 		if d.newestYear() >= MaxYear {
-			w.add("latest_year_may_be_june", "The newest year of the waiting lists can hold the situation of 30 June until the ministry publishes the one of 31 December. INCLASNS does not say which one a figure is.")
+			w.add("latest_year_may_be_june", "The newest year of the waiting lists can hold the situation of 30 June until the ministry publishes the one of 31 December. The news panel of "+UpdatesURL+" gives the cut-off date of the newest figures.")
 		}
 		w.add("specialty_breakdown_in_pdf", "INCLASNS has no waiting lists by medical specialty. The ministry publishes them in a PDF that this tool does not read: "+WaitingListReportURL)
 	}
 }
 
-func (w *caveats) missingRegions(names []Region) {
+// seriesBreak points to the sheet when the ministry records a break of the series there,
+// other than the one of Andalucía, which has its own warning.
+func (w *caveats) seriesBreak(e *Entry, observations []string) {
+	for _, line := range observations {
+		text := foldText(line)
+		if !strings.Contains(text, "serie") || !strings.Contains(text, "rotura") && !strings.Contains(text, "ruptura") {
+			continue
+		}
+		if andalusiaBreakIndicators[e.ID] && strings.Contains(text, "andalucia") {
+			continue
+		}
+		id := strconv.Itoa(e.ID)
+		w.add("series_break", "The ministry records a break in the series of indicator "+id+", so its figures before and after it are not comparable. The observations of its sheet say when, and which regions it affects: read the sheet of indicator "+id+".")
+		return
+	}
+}
+
+// missingRegions names the regions without a figure. The subject is empty, or says which
+// indicator lacks them when the response has several.
+func (w *caveats) missingRegions(subject string, names []Region) {
 	if len(names) == 0 {
 		return
 	}
@@ -214,7 +248,7 @@ func (w *caveats) missingRegions(names []Region) {
 		}
 		text += r.Name
 	}
-	w.add("regions_without_data", "No figure for: "+text+". Null means not available, not zero.")
+	w.add("regions_without_data", "No figure"+subject+" for: "+text+". Null means not available, not zero.")
 }
 
 // WaitingLists returns the six general waiting list indicators.
@@ -237,11 +271,17 @@ func (c *Client) WaitingLists(ctx context.Context, q WaitingListsQuery) (*Waitin
 	for _, spec := range waitingIndicators {
 		e, d := entryByID[spec.id], a.data[spec.id]
 		row := WaitingList{Topic: spec.topic, Measure: spec.measure, Indicator: a.measured(e), Values: []RegionValue{}}
+		var missing []Region
 		for _, r := range list {
-			row.Values = append(row.Values, d.value(r, q.Year))
+			v := d.value(r, q.Year)
+			if v.Value == nil {
+				missing = append(missing, v.Region)
+			}
+			row.Values = append(row.Values, v)
 		}
 		res.WaitingLists = append(res.WaitingLists, row)
 		w.data(e, d, SexTotal, list)
+		w.missingRegions(" of indicator "+strconv.Itoa(e.ID), missing)
 	}
 	res.Warnings = w.list
 	return res, nil
@@ -304,7 +344,10 @@ func (c *Client) Series(ctx context.Context, q SeriesQuery) (*SeriesResult, erro
 		return nil, err
 	}
 	d := a.data[e.ID]
-	res := &SeriesResult{Indicator: a.measured(e), Sex: sex, From: yearPtr(q.From), To: yearPtr(q.To), Series: []Series{}, Notes: []Note{}, Source: a.source}
+	res := &SeriesResult{Indicator: a.measured(e), Sex: sex, From: yearPtr(q.From), To: yearPtr(q.To), Series: []Series{}, Source: a.source,
+		Notes: d.notesWhere(func(n Note) bool {
+			return n.Year >= q.From && (q.To == 0 || n.Year <= q.To) && slices.ContainsFunc(list, func(r *area) bool { return n.about(r.region()) })
+		})}
 	var missing []Region
 	for _, r := range list {
 		s, found := Series{Region: r.region(), Points: []Point{}}, false
@@ -321,15 +364,11 @@ func (c *Client) Series(ctx context.Context, q SeriesQuery) (*SeriesResult, erro
 		}
 		res.Series = append(res.Series, s)
 	}
-	for _, n := range d.notes {
-		if n.Year >= q.From && (q.To == 0 || n.Year <= q.To) && (n.Region == nil || slices.ContainsFunc(list, func(r *area) bool { return r.code == n.Region.Code })) {
-			res.Notes = append(res.Notes, n)
-		}
-	}
 	var w caveats
 	w.scope()
 	w.data(e, d, sex, list)
-	w.missingRegions(missing)
+	w.seriesBreak(e, a.texts.lines("observations", e.Code))
+	w.missingRegions("", missing)
 	res.Warnings = w.list
 	return res, nil
 }
@@ -376,6 +415,12 @@ func (c *Client) Compare(ctx context.Context, q CompareQuery) (*CompareResult, e
 	}
 	res := &CompareResult{Indicator: a.measured(e), Sex: sex, RequestedYear: yearPtr(q.Year),
 		First: d.value(first, q.Year), Second: d.value(second, q.Year), Spain: d.value(spain, q.Year), Source: a.source}
+	// The newest figures of the regions can be of different years.
+	res.Notes = d.notesWhere(func(n Note) bool {
+		return slices.ContainsFunc([]RegionValue{res.First, res.Second, res.Spain}, func(v RegionValue) bool {
+			return v.Year != nil && *v.Year == n.Year && n.about(v.Region)
+		})
+	})
 	var w caveats
 	w.scope()
 	w.data(e, d, sex, list)
@@ -385,7 +430,7 @@ func (c *Client) Compare(ctx context.Context, q CompareQuery) (*CompareResult, e
 			missing = append(missing, v.Region)
 		}
 	}
-	w.missingRegions(missing)
+	w.missingRegions("", missing)
 	if len(missing) == 0 {
 		if *res.First.Year == *res.Second.Year {
 			diff := math.Round((*res.First.Value-*res.Second.Value)*1e9) / 1e9
@@ -425,7 +470,9 @@ func (c *Client) Ranking(ctx context.Context, q RankingQuery) (*RankingResult, e
 		year = d.newestYear()
 	}
 	res := &RankingResult{Indicator: a.measured(e), Sex: sex, RequestedYear: yearPtr(q.Year), Year: yearPtr(year), Order: "highest_value_first",
-		Rows: []RankedValue{}, WithoutData: []Region{}, Spain: d.value(areaByID[spainID], year), Source: a.source}
+		Rows: []RankedValue{}, WithoutData: []Region{}, Spain: d.value(areaByID[spainID], year), Source: a.source,
+		// A ranking has every region, so only the year matters.
+		Notes: d.notesWhere(func(n Note) bool { return n.Year == year })}
 	for _, r := range list {
 		if r.id == spainID {
 			continue
@@ -447,7 +494,7 @@ func (c *Client) Ranking(ctx context.Context, q RankingQuery) (*RankingResult, e
 	w.scope()
 	w.add("rank_is_not_quality", "Rank 1 is the highest value, which is not always the best one: a long wait also ranks first.")
 	w.data(e, d, sex, list)
-	w.missingRegions(res.WithoutData)
+	w.missingRegions("", res.WithoutData)
 	res.Warnings = w.list
 	return res, nil
 }

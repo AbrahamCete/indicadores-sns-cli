@@ -63,9 +63,14 @@ Every response has a `warnings` array with the caveats that apply to it:
   Twelve more have them for Spain but not for its regions. Three are published for women
   only, and use `women` by default.
 - **The latest waiting list year may be a June figure.** The ministry shows the situation of
-  30 June until it publishes the one of 31 December, and the data does not say which it is.
+  30 June until it publishes the one of 31 December. The data has only the year; the news
+  panel of [INCLASNS](https://inclasns.sanidad.gob.es/main) gives the cut-off date.
 - **Andalucía changed its count in December 2018.** This breaks the series of the mean waits
   and of the patients per 1,000 inhabitants, for Andalucía and for Spain.
+- **Other breaks.** `indicator` warns with `series_break` when the ministry records a break in
+  the observations of the indicator. `sheet` shows the text.
+- **Notes.** `indicator`, `compare`, and `ranking` include the official notes on the figures
+  that they show, such as a value of 2015 that is really the one of 2014.
 - **No specialties.** Waiting lists by medical specialty are only in a
   [PDF of the ministry](https://www.sanidad.gob.es/estadEstudios/estadisticas/inforRecopilaciones/docs/LISTAS_PUBLICACION_jun2026.pdf),
   which this tool links and does not read.
@@ -76,7 +81,9 @@ Every response has a `warnings` array with the caveats that apply to it:
 
 ## How the catalogue is kept
 
-The query interface of INCLASNS has no public documentation. It expects internal ids for
+INCLASNS documents a [REST API](https://inclasns.sanidad.gob.es/doc/api) that needs a key
+given by its administrator. This tool does not use it: it reads the public export of the
+site, which needs no key. That export is not documented. It expects internal ids for
 indicators, regions, and years, and ignores the filters that it does not understand. This
 tool embeds the ids seen on 25 December 2026, and rejects any response whose indicator code,
 region, year, or breakdown is not the requested one. Names and definitions are always read
@@ -122,7 +129,7 @@ fit in a 1 MiB queue, so the largest accepted request is slightly under 1 MiB.
 gofmt -l .
 go vet ./...
 go test -race -cover -count=1 ./...
-INDICADORES_SNS_LIVE=1 go test -v -count=1 -run TestLive ./internal/inclasns   # about 10 requests
+INDICADORES_SNS_LIVE=1 go test -v -count=1 -run TestLive ./internal/inclasns   # about 13 requests
 ```
 
 ## Licences
@@ -132,7 +139,8 @@ The code is under the [MIT licence](LICENSE).
 Data source: Ministerio de Sanidad. S.G. Información Sanitaria. Indicadores Clave del Sistema
 Nacional de Salud (INCLASNS). The [terms of use](https://inclasns.sanidad.gob.es/terms) allow
 commercial and non-commercial reuse, with changes, if the source and the date of the last
-update are cited and the meaning of the information is not distorted. INCLASNS sends no
-update date with its data, so cite the year of the data and `retrieved_at`. This is not an
+update are cited and the meaning of the information is not distorted. The data
+export has no update date, but INCLASNS lists its quarterly updates by source on
+<https://inclasns.sanidad.gob.es/main>: that is the update date to cite. This is not an
 official product of the ministry. See also the
 [notice in Spanish](docs/reforma-digital-README.md).

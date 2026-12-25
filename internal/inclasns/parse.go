@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 )
 
 // Budgets of one JSON document. The largest live response that this client requests (one
@@ -343,14 +345,14 @@ func parseMessages(r io.Reader) (messages, int, error) {
 		return nil, 0, formatErrorf("the document has too many lines")
 	}
 	m, size, names := messages{}, 0, 0
-	for _, line := range strings.Split(doc, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if line == "" || line[0] == '#' || line[0] == '!' {
-			continue
-		}
+	for _, line := range logicalLines(doc) {
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
-			return nil, 0, formatErrorf("a line of the document has no key")
+			// The document has the texts of the whole site. Only the ones of the indicators matter.
+			if !strings.HasPrefix(line, indicatorPrefix) {
+				continue
+			}
+			return nil, 0, formatErrorf("a line of an indicator has no value")
 		}
 		// An untranslated text repeats its key.
 		short, ok := strings.CutPrefix(key, indicatorPrefix)
@@ -375,6 +377,47 @@ func parseMessages(r io.Reader) (messages, int, error) {
 	return m, size, nil
 }
 
+// logicalLines splits a document in the format of Java properties. It omits blank lines and
+// comments, and joins a line that ends in an unescaped backslash with the next one, without
+// the leading blanks of the latter.
+func logicalLines(doc string) []string {
+	var out []string
+	var joined strings.Builder
+	continued := false
+	for _, line := range strings.Split(doc, "\n") {
+		line = strings.TrimLeft(strings.TrimSuffix(line, "\r"), " \t\f")
+		if !continued && (line == "" || line[0] == '#' || line[0] == '!') {
+			continue
+		}
+		slashes := len(line) - len(strings.TrimRight(line, `\`))
+		if slashes%2 == 1 {
+			joined.WriteString(line[:len(line)-1])
+			continued = true
+			continue
+		}
+		if continued {
+			joined.WriteString(line)
+			line = joined.String()
+			joined.Reset()
+			continued = false
+		}
+		out = append(out, line)
+	}
+	if continued {
+		out = append(out, joined.String())
+	}
+	return out
+}
+
+// hexEscape reads the escape \uXXXX at the start of s.
+func hexEscape(s string) (rune, bool) {
+	if len(s) < 6 || s[0] != '\\' || s[1] != 'u' {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s[2:6], 16, 16)
+	return rune(v), err == nil
+}
+
 // unescapeProperty resolves the escapes of the Java properties format.
 func unescapeProperty(s string) string {
 	if !strings.Contains(s, `\`) {
@@ -397,14 +440,20 @@ func unescapeProperty(s string) string {
 		case 'f':
 			b.WriteByte('\f')
 		case 'u':
-			if i+5 <= len(s) {
-				if v, err := strconv.ParseUint(s[i+1:i+5], 16, 16); err == nil {
-					b.WriteRune(rune(v))
-					i += 4
-					continue
+			r, ok := hexEscape(s[i-1:])
+			if !ok {
+				b.WriteString(`\u`)
+				continue
+			}
+			i += 4
+			// Characters outside the basic plane are two escapes. Half a pair becomes U+FFFD.
+			if utf16.IsSurrogate(r) {
+				low, _ := hexEscape(s[i+1:])
+				if r = utf16.DecodeRune(r, low); r != utf8.RuneError {
+					i += 6
 				}
 			}
-			b.WriteString(`\u`)
+			b.WriteRune(r)
 		default:
 			b.WriteByte(s[i])
 		}

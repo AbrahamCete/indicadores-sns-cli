@@ -290,3 +290,121 @@ func TestNewerYearThanTheSnapshot(t *testing.T) {
 		t.Fatalf("series = %+v, %v", r, err)
 	}
 }
+
+func message(list []Warning, code string) string {
+	for _, w := range list {
+		if w.Code == code {
+			return w.Message
+		}
+	}
+	return ""
+}
+
+func TestUpdateDatesPointToTheNewsOfTheSite(t *testing.T) {
+	c, _ := newTestClient(t)
+	res, err := c.WaitingLists(context.Background(), WaitingListsQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "The newest year of the waiting lists can hold the situation of 30 June until the ministry publishes the one of 31 December. The news panel of https://inclasns.sanidad.gob.es/main gives the cut-off date of the newest figures."
+	if got := message(res.Warnings, "latest_year_may_be_june"); got != want {
+		t.Errorf("warning = %q", got)
+	}
+	want = "The data export has no update date. INCLASNS lists its quarterly updates by source on https://inclasns.sanidad.gob.es/main: that is the update date to cite under the terms of use."
+	if res.Source.UpdateNote != want {
+		t.Errorf("update note = %q", res.Source.UpdateNote)
+	}
+}
+
+func TestWaitingListsNameTheRegionsWithoutData(t *testing.T) {
+	c, _ := newTestClient(t)
+	missing := func(q WaitingListsQuery) []string {
+		t.Helper()
+		res, err := c.WaitingLists(context.Background(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, w := range res.Warnings {
+			if w.Code == "regions_without_data" {
+				out = append(out, w.Message)
+			}
+		}
+		return out
+	}
+	got := missing(WaitingListsQuery{Regions: "ES,MD,AN,CE", Year: 2025})
+	if len(got) != 6 || got[0] != "No figure of indicator 160 for: Ceuta. Null means not available, not zero." ||
+		got[1] != "No figure of indicator 353 for: Andalucía, Ceuta. Null means not available, not zero." {
+		t.Errorf("warnings = %q", got)
+	}
+	if got := missing(WaitingListsQuery{Regions: "ES,MD"}); len(got) != 0 {
+		t.Errorf("complete data: warnings = %q", got)
+	}
+}
+
+func TestSeriesBreaks(t *testing.T) {
+	c, srv := newTestClient(t)
+	srv.SetText("indicator.observations.1130", "Un comentario.|A partir del año 2020, ruptura de serie por revisión de los datos de Cataluña.")
+	srv.SetText("indicator.observations.3160", "Rotura de cadera, sin otra relación.")
+	get := func(indicator, regions string) []Warning {
+		t.Helper()
+		r, err := c.Series(context.Background(), SeriesQuery{Indicator: indicator, Regions: regions})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Warnings
+	}
+	if got := message(get("12", "ES"), "series_break"); !strings.Contains(got, "indicator 12") || !strings.Contains(got, "sheet") {
+		t.Errorf("warning = %q", got)
+	}
+	// The break of Andalucía has its own warning, for the regions that it affects.
+	for _, tt := range [][2]string{{"160", "ES"}, {"160", "MD"}, {"62", "ES"}} {
+		if got := message(get(tt[0], tt[1]), "series_break"); got != "" {
+			t.Errorf("%v: warning = %q", tt, got)
+		}
+	}
+	srv.SetText("indicator.observations.8200", "Rotura de serie (diciembre 2018) en Andalucía.|Ruptura de la serie en 2024.")
+	c = NewClient(WithBaseURL(srv.URL))
+	if w := get("160", "ES"); !hasWarning(w, "series_break") || !hasWarning(w, "series_break_andalucia_2018") {
+		t.Errorf("a second break: warnings = %+v", w)
+	}
+}
+
+func TestCompareAndRankingKeepTheNotes(t *testing.T) {
+	c, _ := newTestClient(t)
+	for _, tt := range []struct {
+		first, second string
+		year          int
+		want          string
+	}{
+		{"AR", "MD", 2023, "Dato de 2022"},
+		{"MD", "CT", 2023, ""},
+		{"AR", "MD", 2024, "Ruptura de serie"},
+		{"AR", "MD", 0, "Ruptura de serie"}, // the year of the figure of Spain
+	} {
+		r, err := c.Compare(context.Background(), CompareQuery{Indicator: "12", First: tt.first, Second: tt.second, Year: tt.year})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := noteTexts(r.Notes); r.Notes == nil || got != tt.want {
+			t.Errorf("%+v: notes = %q", tt, got)
+		}
+	}
+	for year, want := range map[int]string{2023: "Dato de 2022", 2024: "Ruptura de serie", 0: "Ruptura de serie", 2022: ""} {
+		r, err := c.Ranking(context.Background(), RankingQuery{Indicator: "12", Year: year})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := noteTexts(r.Notes); r.Notes == nil || got != want {
+			t.Errorf("ranking of %d: notes = %q", year, got)
+		}
+	}
+}
+
+func noteTexts(notes []Note) string {
+	var texts []string
+	for _, n := range notes {
+		texts = append(texts, n.Text)
+	}
+	return strings.Join(texts, "|")
+}

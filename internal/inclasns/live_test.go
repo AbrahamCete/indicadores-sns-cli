@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// TestLive reads the real service. It makes about ten requests.
+// TestLive reads the real service. It makes about thirteen requests.
 func TestLive(t *testing.T) {
 	if os.Getenv("INDICADORES_SNS_LIVE") != "1" {
 		t.Skip("set INDICADORES_SNS_LIVE=1 to query INCLASNS")
@@ -67,6 +67,37 @@ func TestLive(t *testing.T) {
 		}
 	})
 
+	t.Run("notes and breaks", func(t *testing.T) {
+		const note = "Dato correspondiente a 2014"
+		r, err := c.Ranking(ctx, RankingQuery{Indicator: "217", Year: 2015})
+		if err != nil || !strings.Contains(noteTexts(r.Notes), note) {
+			t.Errorf("ranking of 217 = %+v, %v", r, err)
+		}
+		cmp, err := c.Compare(ctx, CompareQuery{Indicator: "217", First: "AR", Second: "MD", Year: 2015})
+		if err != nil || !strings.Contains(noteTexts(cmp.Notes), note) {
+			t.Errorf("comparison of 217 = %+v, %v", cmp, err)
+		}
+		staff, err := c.Series(ctx, SeriesQuery{Indicator: "65", Regions: "CT", From: 2018})
+		if err != nil || !hasWarning(staff.Warnings, "series_break") {
+			t.Errorf("series of 65 = %+v, %v", staff, err)
+		}
+		// The breaks known on 25 December 2026, except the four of Andalucía. The document also
+		// has texts on breaks of 3090 and 3100, which are no longer in the catalogue.
+		m, _, _, err := c.messages(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		breaks := 0
+		for i := range catalogue {
+			var w caveats
+			w.seriesBreak(&catalogue[i], m.lines("observations", catalogue[i].Code))
+			breaks += len(w.list)
+		}
+		if breaks < 12 {
+			t.Errorf("%d indicators with a break, want at least 12", breaks)
+		}
+	})
+
 	t.Run("sheet", func(t *testing.T) {
 		s, err := c.Sheet(ctx, "8200")
 		if err != nil || len(s.Formula) != 3 || len(s.Definitions) < 3 || !strings.Contains(strings.Join(s.Observations, " "), "Andalucía") || s.DataSource == nil {
@@ -78,6 +109,12 @@ func TestLive(t *testing.T) {
 func liveDrift(ctx context.Context, t *testing.T, c *Client) {
 	page, _, _, err := fetch(ctx, c, "/main", "the main page", time.Minute, func(r io.Reader) (mainPage, int, error) {
 		raw, err := io.ReadAll(r)
+		// The warnings and the citation advice send users to this news panel.
+		for _, want := range []string{"Actualización en el", "Listas de espera, "} {
+			if err == nil && !strings.Contains(string(raw), want) {
+				t.Errorf("the news panel lacks %q", want)
+			}
+		}
 		return parseMain(string(raw)), 0, err
 	})
 	if err != nil {

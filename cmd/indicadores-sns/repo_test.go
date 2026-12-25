@@ -56,6 +56,9 @@ func TestModuleAndDocs(t *testing.T) {
 	if strings.Contains(mod, "require") || !strings.Contains(mod, "\ngo 1.24\n") {
 		t.Errorf("go.mod = %s", mod)
 	}
+	if !strings.Contains(readRepoFile(t, "README.md"), "https://inclasns.sanidad.gob.es/doc/api") {
+		t.Error("README does not mention the documented API")
+	}
 	doc := readRepoFile(t, "docs", "reforma-digital-README.md")
 	if n := strings.Count(doc, "\n"); n < 45 || n > 58 {
 		t.Errorf("Spanish document has %d lines, want 45 to 58", n)
@@ -63,6 +66,14 @@ func TestModuleAndDocs(t *testing.T) {
 	for name, body := range map[string]string{"Spanish document": doc, "README": readRepoFile(t, "README.md")} {
 		if !strings.Contains(strings.Join(strings.Fields(body), " "), inclasns.AttributionText) || !strings.Contains(body, inclasns.TermsURL) {
 			t.Errorf("%s lacks the attribution", name)
+		}
+		if !strings.Contains(body, inclasns.UpdatesURL) {
+			t.Errorf("%s does not say where the update dates are", name)
+		}
+		for _, wrong := range []string{"does not say which", "no update date with its data", "Se debe citar el año del dato y la fecha de consulta", "has no public documentation"} {
+			if strings.Contains(strings.Join(strings.Fields(body), " "), wrong) {
+				t.Errorf("%s has the false statement %q", name, wrong)
+			}
 		}
 	}
 }

@@ -151,7 +151,7 @@ func TestParseMessages(t *testing.T) {
 	for name, body := range map[string]string{
 		"not a string":   `{"a":1}`,
 		"not JSON":       "indicator.name.1=x",
-		"line without =": messagesBody("oops"),
+		"line without =": messagesBody("indicator.name.1 oops"),
 		"few names":      `"indicator.name.1=x"`,
 		"many lines":     `"` + strings.Repeat(`\n`, maxMessageLines+1) + `"`,
 		"long":           `"` + strings.Repeat("a", maxMessageString+1) + `"`,
@@ -160,5 +160,43 @@ func TestParseMessages(t *testing.T) {
 		if _, _, err := parseMessages(strings.NewReader(body)); !errors.As(err, &bad) {
 			t.Errorf("%s: err = %v", name, err)
 		}
+	}
+}
+
+func TestParseMessagesFollowsThePropertiesFormat(t *testing.T) {
+	m, _, err := parseMessages(strings.NewReader(messagesBody(
+		// None of these lines is a text of an indicator, so none may disable the tool.
+		"foo bar", "foo:bar", "   ",
+		`indicator.name.1=\uD83D\uDE00 x`,
+		`indicator.name.2=\uD83D x`, `indicator.name.3=\uDE00\uD83D`, `indicator.name.4=\uD83D\u00f1`, `indicator.name.5=\uD83D\uZZZZ`,
+		`indicator.name.6=uno \`, "  \tdos=3",
+		"indicator.name.7=uno \\\r", "  dos \\\r", "  tres\r",
+		`indicator.name.8=uno \\`, "indicator.name.9=dos",
+		`# a comment does not continue \`, "indicator.name.10=diez",
+	)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"name.1":  "\U0001F600 x",
+		"name.2":  "\uFFFD x",
+		"name.3":  "\uFFFD\uFFFD",
+		"name.4":  "\uFFFDñ",
+		"name.5":  "\uFFFD\\uZZZZ",
+		"name.6":  "uno dos=3",
+		"name.7":  "uno dos tres",
+		"name.8":  `uno \`,
+		"name.9":  "dos",
+		"name.10": "diez",
+	} {
+		if m[key] != want {
+			t.Errorf("%s = %q, want %q", key, m[key], want)
+		}
+	}
+}
+
+func TestLogicalLinesAtTheEndOfTheDocument(t *testing.T) {
+	if got := logicalLines("a=1\\\n  b\nc=2\\"); len(got) != 2 || got[0] != "a=1b" || got[1] != "c=2" {
+		t.Errorf("lines = %q", got)
 	}
 }

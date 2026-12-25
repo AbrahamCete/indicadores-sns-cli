@@ -90,6 +90,8 @@ func TestHumanOutput(t *testing.T) {
 		"indicator 12 --ccaa AR":        {"no figures", "Note for 2023, Aragón: Dato de 2022"},
 		"indicator 160 --sex men":       {"  2025  N/A", "[sex_breakdown_unavailable]"},
 		"compare 160 MD CT":             {"Comunidad de Madrid (MD) | 2025 | 49.92", "Difference (first minus second): -92.08"},
+		"compare 12 AR MD --year 2023":  {"Note for 2023, Aragón: Dato de 2022"},
+		"ranking 12 --year 2023":        {"Note for 2023, Aragón: Dato de 2022"},
 		"ranking 160":                   {"Year: 2025", "   1  Andalucía (AN) | 172.75", "España (ES) | 2025 | 121.92", "[rank_is_not_quality]"},
 		"sheet 160":                     {"  a = Días de espera", "  Control <90 mm Hg", "Unit: N/A | number format: #", "Sheet: https://inclasns.sanidad.gob.es/indicator-sheet?id=160"},
 		"sheet 12":                      {"Observations: N/A"},

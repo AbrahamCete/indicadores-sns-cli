@@ -18,6 +18,9 @@ const (
 	AttributionText = "Ministerio de Sanidad. S.G. Información Sanitaria. Indicadores Clave del Sistema Nacional de Salud (INCLASNS)"
 	// TermsURL holds the reuse conditions.
 	TermsURL = "https://inclasns.sanidad.gob.es/terms"
+	// UpdatesURL is the page whose news panel lists the quarterly updates of INCLASNS by source,
+	// with the cut-off date of the waiting lists.
+	UpdatesURL = "https://inclasns.sanidad.gob.es/main"
 	// WaitingListReportURL is the newest official waiting list report known to this version.
 	// It has the breakdown by specialty, which INCLASNS does not publish.
 	WaitingListReportURL = "https://www.sanidad.gob.es/estadEstudios/estadisticas/inforRecopilaciones/docs/LISTAS_PUBLICACION_jun2026.pdf"
@@ -25,7 +28,7 @@ const (
 	// TransportLocalLoopbackOverride marks responses obtained through INDICADORES_SNS_BASE_URL.
 	TransportLocalLoopbackOverride = "local_loopback_override"
 
-	updateNote = "INCLASNS sends no update date with its data; cite the year of the data and retrieved_at"
+	updateNote = "The data export has no update date. INCLASNS lists its quarterly updates by source on " + UpdatesURL + ": that is the update date to cite under the terms of use."
 )
 
 const (
@@ -177,6 +180,7 @@ type CompareResult struct {
 	Second        RegionValue `json:"second"`
 	Difference    *float64    `json:"difference"` // first minus second
 	Spain         RegionValue `json:"spain"`
+	Notes         []Note      `json:"notes"`
 	Warnings      []Warning   `json:"warnings"`
 	Source        Source      `json:"source"`
 }
@@ -198,6 +202,7 @@ type RankingResult struct {
 	Rows          []RankedValue `json:"rows"`
 	WithoutData   []Region      `json:"without_data"`
 	Spain         RegionValue   `json:"spain"`
+	Notes         []Note        `json:"notes"`
 	Warnings      []Warning     `json:"warnings"`
 	Source        Source        `json:"source"`
 }

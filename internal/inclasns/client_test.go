@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -327,6 +328,19 @@ func TestUnrequested304IsAnError(t *testing.T) {
 	srv.Before = func(w http.ResponseWriter, _ *http.Request) bool { w.WriteHeader(http.StatusNotModified); return true }
 	if err := fetchErr(c); err == nil {
 		t.Fatal("304 without a cached copy was accepted")
+	}
+}
+
+func TestTransportOffersOnlyHTTP1(t *testing.T) {
+	for name, c := range map[string]*Client{"official": NewClient(), "loopback": NewClient(WithBaseURL("https://127.0.0.1:1"))} {
+		tr := c.transport
+		if tr.TLSClientConfig == nil || !slices.Equal(tr.TLSClientConfig.NextProtos, []string{"http/1.1"}) {
+			t.Errorf("%s: TLS configuration = %+v", name, tr.TLSClientConfig)
+		}
+		// A nil map would let net/http enable HTTP/2 by itself.
+		if tr.TLSNextProto == nil || len(tr.TLSNextProto) != 0 || tr.ForceAttemptHTTP2 {
+			t.Errorf("%s: TLSNextProto = %v, ForceAttemptHTTP2 = %v", name, tr.TLSNextProto, tr.ForceAttemptHTTP2)
+		}
 	}
 }
 

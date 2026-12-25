@@ -145,6 +145,7 @@ func renderCompare(h *humanWriter, r *inclasns.CompareResult) {
 	h.line("Difference (first minus second): %s", numberOr(r.Difference))
 	h.line("Reference:")
 	h.value(r.Spain)
+	h.notes(r.Notes)
 	h.footer(r.Warnings, r.Source)
 }
 
@@ -156,6 +157,7 @@ func renderRanking(h *humanWriter, r *inclasns.RankingResult) {
 	}
 	h.line("Reference:")
 	h.value(r.Spain)
+	h.notes(r.Notes)
 	h.footer(r.Warnings, r.Source)
 }
 

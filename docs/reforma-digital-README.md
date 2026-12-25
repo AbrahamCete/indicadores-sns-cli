@@ -13,8 +13,9 @@ de Salud, por comunidad autónoma.
 - Términos de uso: <https://inclasns.sanidad.gob.es/terms>
 - Se permite el uso comercial y no comercial, con modificaciones, siempre que se cite la
   fuente y la fecha de actualización y no se desnaturalice la información.
-- INCLASNS no envía la fecha de actualización con los datos. Se debe citar el año del dato y
-  la fecha de consulta, que figura en `retrieved_at`.
+- La exportación de datos no incluye la fecha de actualización. INCLASNS publica sus
+  actualizaciones trimestrales, por fuente, en <https://inclasns.sanidad.gob.es/main>: esa es
+  la fecha de actualización que se debe citar.
 
 ## Consultas disponibles
 
@@ -30,8 +31,10 @@ de Salud, por comunidad autónoma.
   datos por hospital ni por provincia.
 - **Valores ausentes**: se devuelven como `null`, nunca como cero.
 - **Último año**: en las listas de espera puede reflejar la situación a 30 de junio hasta que
-  se publica la de 31 de diciembre.
-- **Rotura de serie**: Andalucía cambió su forma de cómputo en diciembre de 2018.
+  se publica la de 31 de diciembre. El panel de novedades de
+  <https://inclasns.sanidad.gob.es/main> indica la fecha de corte.
+- **Rotura de serie**: Andalucía cambió su forma de cómputo en diciembre de 2018. Otras
+  roturas se avisan en `indicator` y se explican en `sheet`.
 - **Especialidades**: el desglose solo existe en un PDF del Ministerio, que la herramienta
   enlaza pero no interpreta.
 - **Orden**: la primera posición corresponde al valor más alto, no al mejor resultado.
